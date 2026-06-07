@@ -1,6 +1,6 @@
 package io.allincode;
 
-import io.smallrye.mutiny.Uni;
+import io.smallrye.common.annotation.RunOnVirtualThread;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -17,19 +17,19 @@ public class RateLimiterResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    public Uni<Response> check(@QueryParam("userId") String userId) {
+    @RunOnVirtualThread
+    public Response check(@QueryParam("userId") String userId) {
         if (userId == null || userId.isBlank()) {
-            return Uni.createFrom().item(
-                    Response.status(Response.Status.BAD_REQUEST)
-                            .entity("{\"error\":\"userId is required\"}")
-                            .build());
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("{\"error\":\"userId is required\"}")
+                    .build();
         }
 
-        return rateLimiter.allowRequest(userId)
-                .map(allowed -> allowed
-                        ? Response.ok("{\"allowed\":true}").build()
-                        : Response.status(429)
-                                .entity("{\"allowed\":false,\"message\":\"Rate limit exceeded\"}")
-                                .build());
+        boolean allowed = rateLimiter.allowRequest(userId);
+        return allowed
+                ? Response.ok("{\"allowed\":true}").build()
+                : Response.status(429)
+                        .entity("{\"allowed\":false,\"message\":\"Rate limit exceeded\"}")
+                        .build();
     }
 }

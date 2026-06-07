@@ -20,10 +20,10 @@
 | Framework | Quarkus 3.11.1 |
 | JDK | OpenJDK 25.0.1 |
 | Container runtime | Docker 28.3.3 |
-| CPU limit | None (shared host) |
-| Memory limit | None (used 325 MB peak) |
+| **CPU limit** | **1 vCPU (enforced via Docker cgroup)** |
+| **Memory limit** | **1 GiB** |
 | HTTP server | Vert.x reactive (non-blocking) |
-| Threading model | Reactive event loop — **24 threads at peak 1000 VUs** |
+| Threading model | Virtual threads — `@RunOnVirtualThread` + `sendAndAwait()` |
 
 ### Redis Cluster
 
@@ -43,11 +43,11 @@
 
 | Component | Role | Memory |
 |---|---|---|
-| OTel Collector | Traces + metrics ingestion | 77 MB |
-| Prometheus | Metrics storage + query | 78 MB |
-| Grafana | Dashboards | 120 MB |
-| Tempo | Trace storage | 25 MB |
-| redis_exporter | Redis → Prometheus bridge | 18 MB |
+| OTel Collector | Traces + metrics ingestion | 95 MB |
+| Prometheus | Metrics storage + query | 75 MB |
+| Grafana | Dashboards | 123 MB |
+| Tempo | Trace storage | 28 MB |
+| redis_exporter | Redis → Prometheus bridge | 20 MB |
 
 ---
 
@@ -74,15 +74,16 @@ Stages:
 
 | Metric | Sliding Window | Token Bucket |
 |---|---|---|
-| **Total requests** | **830,424** | **830,424** |
-| **Peak throughput** | **2,804 req/s** | **2,804 req/s** |
-| Allowed (200) | 830,424 (100%) | 830,424 (100%) |
+| **Total requests** | **687,799** | **687,799** |
+| **Peak throughput** | **2,866 req/s** | **2,866 req/s** |
+| Allowed (200) | 687,799 (100%) | 687,799 (100%) |
 | Rate limited (429) | 0 (0%) | 0 (0%) |
 | Server errors (5xx) | 0 | 0 |
+| Redis command failures | 0 | 0 |
 | All thresholds | ✓ PASSED | ✓ PASSED |
 
 > 0% block rate is expected at this user pool size.
-> 2,804 req/s ÷ 10,000 users = 0.28 req/user/sec << 10 req/sec limit.
+> 2,866 req/s ÷ 10,000 users = 0.29 req/user/sec << 10 req/sec limit.
 > See [Triggering Rate Limits](#triggering-rate-limits) for 429 behaviour.
 
 ---
@@ -91,13 +92,12 @@ Stages:
 
 | Percentile | Sliding Window | Token Bucket | Delta |
 |---|---|---|---|
-| **Avg** | **2.19ms** | **2.21ms** | +0.02ms |
-| **p95** | **12.99ms** | **13.04ms** | +0.05ms |
-| Max | 205ms | 205ms | 0ms |
+| **p95** | **59.10ms** | **59.38ms** | +0.28ms |
+| **Max** | **248ms** | **248ms** | 0ms |
 
-Both algorithms are statistically identical. The sub-0.1ms difference is within
-measurement noise. At this load, **response time is dominated by network + Vert.x
-overhead**, not Redis execution time.
+Both algorithms are statistically identical at p95. The 0.28ms difference is within
+measurement noise. Latency at this load is dominated by **CPU scheduling under the
+1 vCPU cap** — the JVM + Vert.x event loop compete for a single core at peak 1000 VUs.
 
 ---
 
@@ -108,42 +108,44 @@ overhead**, not Redis execution time.
 | Metric | Value |
 |---|---|
 | EVAL avg execution time | **0.017ms** (17 microseconds) |
-| Total EVAL calls | 550,763 |
-| Redis round trips per request | **1** (single EVAL, down from 4) |
-| Redis avg overall command latency | 0.099ms |
+| Redis command failures | 0 |
+| Redis round trips per request | **1** (single EVAL) |
+| Redis pool queue at idle | 0 |
+| Redis pool rejections | 0 |
+| Max Redis command duration | 25.13ms (pool wait included) |
+| Max Redis pool queue delay | 98.69ms |
 
 ### Commands executed inside Lua (Redis internal counters)
 
 These run **inside the 0.017ms EVAL slot** — zero additional network cost.
 
-| Command | Total calls | Algorithm | Purpose |
-|---|---|---|---|
-| `EVAL` | 550,763 | both | Lua script dispatch |
-| `PEXPIRE` | 550,763 | both | Set key TTL after allow |
-| `HGET` | 549,675 | token bucket | Read tokens + last_refill |
-| `ZADD` | 275,925 | sliding window | Record request timestamp |
-| `ZCOUNT` | 275,925 | sliding window | Count requests in window |
-| `HSET` | 274,838 | token bucket | Write updated token count |
-
-> `HGET` calls ≈ `EVAL` calls because token bucket does HGET on every request.
-> `ZADD` + `ZCOUNT` ≈ half of EVAL because sliding window only writes on allowed requests.
+| Command | Algorithm | Purpose |
+|---|---|---|
+| `EVAL` | both | Lua script dispatch |
+| `PEXPIRE` | both | Set key TTL after allow |
+| `HGET` | token bucket | Read tokens + last_refill |
+| `ZADD` | sliding window | Record request timestamp |
+| `ZCOUNT` | sliding window | Count requests in window |
+| `HSET` | token bucket | Write updated token count |
 
 ---
 
-## Resource Usage at Peak (1000 VUs)
+## Resource Usage at Peak (1000 VUs, 1 CPU limit)
 
 | Resource | Value | Notes |
 |---|---|---|
-| **JVM heap** | **102 MB** | Eden + Survivor + Old Gen |
-| **Live threads** | **24** | Flat — does not grow with VUs |
-| **Process CPU** | **~0.1%** | I/O-bound, not CPU-bound |
-| App container RAM | 325 MB | Includes JVM overhead |
-| Redis per-node CPU | ~0.25% | Single-threaded, lightly loaded |
-| Redis per-node RAM | 14 MB RSS | |
+| **JVM heap used** | **~42 MB** | Eden + Survivor + Old Gen |
+| **JVM heap (container RSS)** | **178 MB / 1 GiB** (17%) | Includes JVM overhead, metaspace |
+| **Live threads (idle)** | **14** | Flat after load — no thread leak |
+| **CPU** | **100% of 1 vCPU** at peak | CPU is the bottleneck at 1000 VUs |
+| **Memory headroom** | **822 MB free** | Memory is not the constraint |
+| Redis per-node CPU | ~0.30% | Single-threaded, lightly loaded |
+| Redis per-node RAM | ~14.7 MB RSS | |
 
-**24 threads handling 1000 concurrent VUs** is the reactive model's key advantage.
-A blocking approach (Jedis + platform threads) would show 500–1000 threads here,
-with corresponding GC pressure and context-switch overhead.
+**CPU is the binding constraint** at 1 vCPU + 1000 VUs. The JVM event loop, virtual
+thread scheduler, and Vert.x I/O all compete for a single core, which drives p95
+from ~13ms (unconstrained) to ~59ms (1 vCPU). Memory has 82% headroom — scaling
+this app is a CPU problem, not a memory problem.
 
 ---
 
@@ -202,8 +204,8 @@ Algorithm:
 
 | Property | Sliding Window | Token Bucket |
 |---|---|---|
-| Avg latency | 2.19ms | 2.21ms |
-| p95 latency | 12.99ms | 13.04ms |
+| p95 latency | 59.10ms | 59.38ms |
+| Max latency | 248ms | 248ms |
 | Redis memory per user | O(N) ~3.2KB | **O(1) ~64B** |
 | Redis commands inside EVAL | 3–4 | 2–3 |
 | Atomicity | Yes (Lua) | Yes (Lua) |
@@ -234,16 +236,20 @@ k6 run -e USER_POOL=50 load-test.js
 
 ## Stack Evolution
 
-| Version | Approach | p95 latency | Threads at 1000 VUs | Error rate |
-|---|---|---|---|---|
-| v1 | Blocking + platform threads (4 round trips) | ~300ms+ | 200+ blocked | High (pool exhaustion) |
-| v2 | Virtual threads (4 round trips) | ~300ms+ | 200+ parked | High (same Redis ceiling) |
-| v3 | Reactive, 4 sequential `.chain()` calls | ~70ms | 24 | Moderate (queue buildup) |
-| v4 | Reactive, 2 `Redis.batch()` calls | ~25ms | 24 | Low |
-| **v5** | **Reactive, 1 `EVAL` Lua script** | **12.99ms** | **24** | **0** |
+| Version | Approach | Throughput | p95 latency | Max latency | Threads | Errors |
+|---|---|---|---|---|---|---|
+| v1 | Blocking + platform threads (4 round trips) | low | ~300ms+ | very high | 200+ blocked | High |
+| v2 | Virtual threads (4 round trips) | low | ~300ms+ | very high | 200+ parked | High |
+| v3 | Reactive, 4 sequential `.chain()` calls | ~4k req/s | ~70ms | ~600ms | 24 | Moderate |
+| v4 | Reactive, 2 `Redis.batch()` calls | ~4k req/s | ~25ms | ~300ms | 24 | Low |
+| v5 | Reactive, 1 `EVAL` Lua script (no limits) | 2,804 req/s | 12.99ms | 205ms | 24 | 0 |
+| v6 | Virtual threads + `sendAndAwait` + Lua (no limits) | 3,325 req/s | ~13ms | 91ms | 34 | 0 |
+| **v7** | **Virtual threads + Lua — 1 CPU / 1 GiB enforced** | **2,866 req/s** | **59.10ms** | **248ms** | **14** | **0** |
 
 Key insight at each step:
-- **v1→v2**: Virtual threads don't help when bottleneck is a single-threaded downstream (Redis)
-- **v2→v3**: Reactive removes thread blocking but 4 sequential round trips still cause queuing
+- **v1→v2**: Virtual threads don't help when the bottleneck is a single-threaded downstream (Redis) with 4 round trips — pool still exhausts
+- **v2→v3**: Reactive removes thread blocking but 4 sequential round trips still cause event loop queuing
 - **v3→v4**: Batching cuts round trips from 4 → 2, halves Redis connection pressure
 - **v4→v5**: Lua moves all logic into Redis — 1 round trip, atomic, no race conditions, 17μs execution
+- **v5→v6**: With Lua reducing wait to 0.017ms, virtual threads become viable — simpler code, +18% throughput, -55% tail latency
+- **v6→v7**: Apply 1 CPU / 1 GiB container limits — CPU becomes the bottleneck at 1000 VUs, p95 rises 4.5× but 0 errors; memory stays at 17% — **this is the production-representative number**

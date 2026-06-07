@@ -61,6 +61,13 @@ services:
     environment:
       QUARKUS_REDIS_HOSTS: "redis://redis-6380:6380,redis://redis-6381:6381,redis://redis-6382:6382,redis://redis-6383:6383,redis://redis-6384:6384,redis://redis-6385:6385"
       QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+    cpus: '1.0'
+    mem_limit: 1g
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1g
     networks:
       - redis-net
     depends_on:

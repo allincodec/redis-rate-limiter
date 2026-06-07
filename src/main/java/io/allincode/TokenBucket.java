@@ -1,7 +1,6 @@
 package io.allincode;
 
 import io.quarkus.redis.datasource.ReactiveRedisDataSource;
-import io.smallrye.mutiny.Uni;
 import io.vertx.mutiny.redis.client.Command;
 import io.vertx.mutiny.redis.client.Redis;
 import io.vertx.mutiny.redis.client.Request;
@@ -39,20 +38,21 @@ public class TokenBucket {
         }
     }
 
-    public Uni<Boolean> allowRequest(String userId) {
-        String key  = "tb:" + userId;
-        long now    = Instant.now().toEpochMilli();
-        long ttlMs  = (long) ((capacity / refillRatePerSec) * 1000 * 2);
+    public boolean allowRequest(String userId) {
+        String key = "tb:" + userId;
+        long now   = Instant.now().toEpochMilli();
+        long ttlMs = (long) ((capacity / refillRatePerSec) * 1000 * 2);
 
-        return redis.send(
+        var response = redis.sendAndAwait(
                 Request.cmd(Command.EVAL)
                         .arg(script)
-                        .arg(1)                              // numkeys
-                        .arg(key)                            // KEYS[1]
-                        .arg(String.valueOf(now))            // ARGV[1]
-                        .arg(String.valueOf(capacity))       // ARGV[2]
-                        .arg(String.valueOf(refillRatePerSec))// ARGV[3]
-                        .arg(String.valueOf(ttlMs))          // ARGV[4]
-        ).map(r -> r.toLong() == 1L);
+                        .arg(1)
+                        .arg(key)
+                        .arg(String.valueOf(now))
+                        .arg(String.valueOf(capacity))
+                        .arg(String.valueOf(refillRatePerSec))
+                        .arg(String.valueOf(ttlMs))
+        );
+        return response.toLong() == 1L;
     }
 }

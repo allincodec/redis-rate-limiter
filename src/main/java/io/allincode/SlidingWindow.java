@@ -1,7 +1,6 @@
 package io.allincode;
 
 import io.quarkus.redis.datasource.ReactiveRedisDataSource;
-import io.smallrye.mutiny.Uni;
 import io.vertx.mutiny.redis.client.Command;
 import io.vertx.mutiny.redis.client.Redis;
 import io.vertx.mutiny.redis.client.Request;
@@ -40,21 +39,22 @@ public class SlidingWindow implements RateLimiter {
     }
 
     @Override
-    public Uni<Boolean> allowRequest(String userId) {
-        String key   = "requests:" + userId;
-        long now     = Instant.now().toEpochMilli();
-        long cutoff  = now - windowMs;
-        long ttlMs   = windowMs * 2;
+    public boolean allowRequest(String userId) {
+        String key  = "requests:" + userId;
+        long now    = Instant.now().toEpochMilli();
+        long cutoff = now - windowMs;
+        long ttlMs  = windowMs * 2;
 
-        return redis.send(
+        var response = redis.sendAndAwait(
                 Request.cmd(Command.EVAL)
                         .arg(script)
-                        .arg(1)                          // numkeys — cluster uses this to find KEYS[1]
-                        .arg(key)                        // KEYS[1]
-                        .arg(String.valueOf(now))        // ARGV[1]
-                        .arg(String.valueOf(cutoff))     // ARGV[2]
-                        .arg(String.valueOf(maxRequests))// ARGV[3]
-                        .arg(String.valueOf(ttlMs))      // ARGV[4]
-        ).map(r -> r.toLong() == 1L);
+                        .arg(1)
+                        .arg(key)
+                        .arg(String.valueOf(now))
+                        .arg(String.valueOf(cutoff))
+                        .arg(String.valueOf(maxRequests))
+                        .arg(String.valueOf(ttlMs))
+        );
+        return response.toLong() == 1L;
     }
 }

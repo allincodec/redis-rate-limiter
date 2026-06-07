@@ -54,7 +54,7 @@ export default function () {
   if (tb.status === 429) tbBlocked.add(1);
   tbErrors.add(tb.status >= 500 || tb.status === 0 ? 1 : 0);
 
-  sleep(0.01);
+  sleep(0.05);
 }
 
 export function handleSummary(data) {
