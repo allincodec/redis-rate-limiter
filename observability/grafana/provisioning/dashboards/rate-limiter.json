@@ -1,0 +1,363 @@
+{
+  "title": "Redis Rate Limiter",
+  "uid": "rate-limiter",
+  "schemaVersion": 38,
+  "refresh": "5s",
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests/sec by endpoint",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{uri=\"/rate-limit\",outcome=\"SUCCESS\"}[30s]))",
+          "legendFormat": "sliding-window allowed"
+        },
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{uri=\"/rate-limit\",status=\"429\"}[30s]))",
+          "legendFormat": "sliding-window 429"
+        },
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{uri=\"/rate-limit\",outcome=\"SERVER_ERROR\"}[30s]))",
+          "legendFormat": "sliding-window 5xx"
+        },
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{uri=\"/token-bucket\",outcome=\"SUCCESS\"}[30s]))",
+          "legendFormat": "token-bucket allowed"
+        },
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{uri=\"/token-bucket\",status=\"429\"}[30s]))",
+          "legendFormat": "token-bucket 429"
+        },
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{uri=\"/token-bucket\",outcome=\"SERVER_ERROR\"}[30s]))",
+          "legendFormat": "token-bucket 5xx"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Avg Latency by endpoint (ms)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "expr": "rate(http_server_requests_seconds_sum{uri=\"/rate-limit\"}[30s]) / rate(http_server_requests_seconds_count{uri=\"/rate-limit\"}[30s]) * 1000",
+          "legendFormat": "sliding-window avg"
+        },
+        {
+          "expr": "rate(http_server_requests_seconds_sum{uri=\"/token-bucket\"}[30s]) / rate(http_server_requests_seconds_count{uri=\"/token-bucket\"}[30s]) * 1000",
+          "legendFormat": "token-bucket avg"
+        },
+        {
+          "expr": "http_server_requests_seconds_max{uri=\"/rate-limit\"} * 1000",
+          "legendFormat": "sliding-window max"
+        },
+        {
+          "expr": "http_server_requests_seconds_max{uri=\"/token-bucket\"} * 1000",
+          "legendFormat": "token-bucket max"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "title": "p95 / p99 Latency by endpoint (ms)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{uri=\"/rate-limit\"}[30s])) by (le)) * 1000",
+          "legendFormat": "sliding-window p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(http_server_requests_seconds_bucket{uri=\"/rate-limit\"}[30s])) by (le)) * 1000",
+          "legendFormat": "sliding-window p99"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{uri=\"/token-bucket\"}[30s])) by (le)) * 1000",
+          "legendFormat": "token-bucket p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(http_server_requests_seconds_bucket{uri=\"/token-bucket\"}[30s])) by (le)) * 1000",
+          "legendFormat": "token-bucket p99"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "HTTP Error Rate % by endpoint",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      },
+      "targets": [
+        {
+          "expr": "100 * sum(rate(http_server_requests_seconds_count{uri=\"/rate-limit\",outcome=\"SERVER_ERROR\"}[30s])) / sum(rate(http_server_requests_seconds_count{uri=\"/rate-limit\"}[30s]))",
+          "legendFormat": "sliding-window 5xx%"
+        },
+        {
+          "expr": "100 * sum(rate(http_server_requests_seconds_count{uri=\"/token-bucket\",outcome=\"SERVER_ERROR\"}[30s])) / sum(rate(http_server_requests_seconds_count{uri=\"/token-bucket\"}[30s]))",
+          "legendFormat": "token-bucket 5xx%"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "JVM Heap Used (MB)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(jvm_memory_used_bytes{area=\"heap\"}) / 1024 / 1024",
+          "legendFormat": "heap MB"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "JVM GC Pause Rate",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 8,
+        "y": 16,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(jvm_gc_pause_seconds_sum[30s]))",
+          "legendFormat": "GC pause/s"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "CPU Usage",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 16,
+        "y": 16,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "process_cpu_usage",
+          "legendFormat": "process CPU"
+        },
+        {
+          "expr": "system_cpu_usage",
+          "legendFormat": "system CPU"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Redis Ops/sec",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(redis_commands_processed_total[30s])) by (addr)",
+          "legendFormat": "{{addr}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Redis Memory Used (MB)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "redis_memory_used_bytes / 1024 / 1024",
+          "legendFormat": "{{addr}}"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "title": "Redis Avg Command Latency (ms)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "expr": "rate(redis_commands_duration_seconds_total{cmd=\"eval\"}[30s]) / rate(redis_commands_total{cmd=\"eval\"}[30s]) * 1000",
+          "legendFormat": "EVAL (rate limiter)"
+        },
+        {
+          "expr": "rate(redis_commands_duration_seconds_total{cmd=\"zadd\"}[30s]) / rate(redis_commands_total{cmd=\"zadd\"}[30s]) * 1000",
+          "legendFormat": "ZADD"
+        },
+        {
+          "expr": "rate(redis_commands_duration_seconds_total{cmd=\"zremrangebyscore\"}[30s]) / rate(redis_commands_total{cmd=\"zremrangebyscore\"}[30s]) * 1000",
+          "legendFormat": "ZREMRANGEBYSCORE"
+        },
+        {
+          "expr": "rate(redis_commands_duration_seconds_total{cmd=\"hset\"}[30s]) / rate(redis_commands_total{cmd=\"hset\"}[30s]) * 1000",
+          "legendFormat": "HSET (token bucket)"
+        },
+        {
+          "expr": "rate(redis_commands_duration_seconds_total{cmd=\"hget\"}[30s]) / rate(redis_commands_total{cmd=\"hget\"}[30s]) * 1000",
+          "legendFormat": "HGET (token bucket)"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Redis Connected Clients",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "redis_connected_clients",
+          "legendFormat": "{{addr}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Redis Keyspace Hits vs Misses",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "rate(redis_keyspace_hits_total[30s])",
+          "legendFormat": "hits"
+        },
+        {
+          "expr": "rate(redis_keyspace_misses_total[30s])",
+          "legendFormat": "misses"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "JVM Threads by State",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "jvm_threads_states_threads",
+          "legendFormat": "{{state}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "JVM Total Live Threads",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "jvm_threads_live_threads",
+          "legendFormat": "live"
+        },
+        {
+          "expr": "jvm_threads_peak_threads",
+          "legendFormat": "peak"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "GC Allocation Rate (MB/s)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 20,
+        "y": 48,
+        "w": 4,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "rate(jvm_gc_memory_allocated_bytes_total[30s]) / 1024 / 1024",
+          "legendFormat": "MB/s"
+        }
+      ]
+    }
+  ]
+}
